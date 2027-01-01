@@ -1,5 +1,6 @@
 #!/command/with-contenv bashio
 set -euo pipefail
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 source /usr/libexec/evolution-addon/lib.sh
 load_env
 
@@ -12,7 +13,7 @@ if [ "${EMBEDDED_DATABASE}" = "true" ]; then
   bashio::log.info "Aguardando PostgreSQL embutido responder em 127.0.0.1:5432..."
   ready=false
   for _ in $(seq 1 60); do
-    if su-exec postgres pg_isready -h /run/postgresql -p 5432 -U postgres >/dev/null 2>&1; then
+    if su-exec postgres pg_isready -h 127.0.0.1 -p 5432 -U postgres >/dev/null 2>&1; then
       ready=true
       break
     fi
@@ -43,8 +44,31 @@ if [ "${EMBEDDED_DATABASE}" = "true" ]; then
     su-exec postgres psql -h /run/postgresql -p 5432 -U postgres -v ON_ERROR_STOP=1 -c \
       "CREATE DATABASE evolution OWNER ${Q_IDENT} ENCODING 'UTF8';" >/dev/null
   fi
+
+  # Ensure the configured DB_USER owns database & every table/sequence/view in public.
+  # Without this, migrating a database formerly owned by a different user fails with
+  # "must be owner of table ..." when Prisma runs ALTER TABLE on newer migrations.
   su-exec postgres psql -h /run/postgresql -p 5432 -U postgres -v ON_ERROR_STOP=1 -c \
-    "GRANT ALL PRIVILEGES ON DATABASE evolution TO ${Q_IDENT}; GRANT ALL PRIVILEGES ON SCHEMA public TO ${Q_IDENT};" >/dev/null
+    "ALTER DATABASE evolution OWNER TO ${Q_IDENT}; GRANT ALL PRIVILEGES ON DATABASE evolution TO ${Q_IDENT};" >/dev/null
+
+  OWNERSHIP_SQL=$(su-exec postgres psql -h /run/postgresql -p 5432 -U postgres -d evolution -At -c \
+    "SELECT line FROM (
+       SELECT 'ALTER TABLE public.' || quote_ident(tablename) || ' OWNER TO ${Q_IDENT};' AS line FROM pg_tables WHERE schemaname='public'
+       UNION ALL SELECT 'ALTER SEQUENCE public.' || quote_ident(sequencename) || ' OWNER TO ${Q_IDENT};' FROM pg_sequences WHERE schemaname='public'
+       UNION ALL SELECT 'ALTER VIEW public.' || quote_ident(viewname) || ' OWNER TO ${Q_IDENT};' FROM pg_views WHERE schemaname='public'
+     ) q;")
+
+  {
+    echo "GRANT ALL PRIVILEGES ON SCHEMA public TO ${Q_IDENT};"
+    if [ -n "${OWNERSHIP_SQL}" ]; then
+      printf '%s\n' "${OWNERSHIP_SQL}"
+    fi
+  } > /tmp/evolution-owner-grants.sql
+
+  su-exec postgres psql -h /run/postgresql -p 5432 -U postgres -d evolution \
+    -v ON_ERROR_STOP=1 -f /tmp/evolution-owner-grants.sql >/dev/null
+  rm -f /tmp/evolution-owner-grants.sql
+  bashio::log.info "Permissões e proprietário do schema 'public' sincronizados para '${DB_USER}'."
 fi
 
 # -------------------------------------------------------------------------
@@ -78,8 +102,8 @@ if [ "${migrated}" != "true" ]; then
   exit 1
 fi
 
-# Prisma Client is pre-generated for corrigé in builder for postgresql; regenerate
-# only if provider switched between sqlite/postgres/mysql (persist marker in /data).
+# Prisma Client pre-generated in builder for postgresql; regenerate only if
+# provider switched between sqlite/postgres/mysql (persist marker in /data).
 MARKER="/data/.prisma-client-provider"
 PREVIOUS_PROVIDER=$(cat "${MARKER}" 2>/dev/null || echo "postgresql")
 if [ "${PREVIOUS_PROVIDER}" != "${DATABASE_PROVIDER}" ]; then

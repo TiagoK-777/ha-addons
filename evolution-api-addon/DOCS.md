@@ -52,7 +52,10 @@ Após instalar e iniciar o add-on, aguarde ~40 segundos na primeira inicializaç
   - `/data/postgresql`: dados do PostgreSQL 17 (compatível com dados antigos do addon 2.3.x).
   - `/data/instances`: sessões/arquivos de instância (`/evolution/instances` aponta para cá).
   - `/data/redis`: dumps de cache do Redis.
-- **Atualizando de `v2.3.8-1` (somente após backup completo salvo externamente — leia o aviso do topo):** o addon mantém `slug: evolutionapi` e continua lendo `DATABASE_USER`, `DATABASE_PASSWORD`, `CUSTOM_ENV` e `HA_INTEGRATION` antigos via fallback se ainda existirem no JSON salvo. Mesmo assim, revise obrigatoriamente os novos campos `api_key` e `database_password` nos **Ajustes**. Com o `backup: cold` o Supervisor para o container automaticamente durante a cópia — por isso o backup cache/DB fica consistente e o update do addon só sobe novamente depois da restauração normal.
+- **Atualizando de `v2.3.8-1`:** o Supervisor descarta opções de `options.json` que não existem mais no schema novo (por exemplo `AUTHENTICATION_API_KEY`). Então a `api_key` global volta à default do `config.yaml` até você alterá-la nos **Ajustes**.
+- **Migração one-shot de banco antigo em `addons_config/evolution-api` (`migrate_legacy_data: true` por padrão):**
+  - Se existir `/homeassistant/addons_config/evolution-api/postgresql/PG_VERSION` (PostgreSQL 17) e ainda não houver o marcador `/data/.legacy-db-import-done`, o primeiro boot anterior à criação do Postgres faz: move `/data/postgresql` atual para `/data/postgresql.before-import-<timestamp>`, copia o cluster legado para `/data/postgresql` (não apaga nem move os arquivos de origem), mescla `instances` com `rsync -a --ignore-existing` e sincroniza `OWNER` do schema `public` para o `database_user` configurado antes do Prisma rodar as migrations.
+  - Reinícios subsequentes leem o marcador (`sentinel`) e repetem zero vezes. Para desativar a lógica completamente basta colocar `migrate_legacy_data: false` nos Ajustes.
 - **Backups (`backup: cold`)**: durante um snapshot do Home Assistant, o Supervisor **para este add-on**, salva `/data` de forma consistente e sobe novamente. Não é mais usada a pasta antiga `/config/addons_config/evolution-api` (essa ACL/mount legado foi substituído pelo padrão `/data` do addon).
 
 ---

@@ -62,6 +62,7 @@ RUN apk add --no-cache \
     postgresql17 \
     postgresql17-contrib \
     redis \
+    rsync \
     su-exec \
     tzdata \
     && mkdir -p /data /run/postgresql /run/redis /evolution
