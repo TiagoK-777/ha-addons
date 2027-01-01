@@ -3,6 +3,13 @@
 > ⚠️ **AVISO IMPORTANTE — NÃO ATUALIZE EM PRODUÇÃO!**
 > A versão **`2.4.0-1`** é **experimental**, com reconstrução completa da arquitetura. **Não é recomendada para produção.** Se mesmo assim optar por atualizar, **faça um backup completo do Home Assistant (incluindo dados do add-on e configuração do HA) e guarde uma cópia fora do servidor antes**. O Supervisor está configurado com `stage: experimental` e `breaking_versions` para não atualizar automaticamente.
 
+## 2.4.0-3
+
+- **Compatibilidade multi-tenant com bases antigas (`clientName`):** o arquivo `.env` original oficial da Evolution fixa `DATABASE_CONNECTION_CLIENT_NAME=evolution_exchange`, gravando esse valor nas instâncias antigas. Sem esse `.env` o lFallback da imagem virava `'evolution'`, e o `fetchInstances`/`loadInstance` filtra agora por `clientName` ("WHERE clientName = ..."), escondendo instâncias antigas mesmo com banco importado.
+  - Novo industrial conjunto `client_name` default `"evolution_exchange"` (igual oficial) exportada como `DATABASE_CONNECTION_CLIENT_NAME` sob `env.sh` (ainda overrideable via `custom_env`).
+  - `database-setup` alinha linhas divergentes/NULL em `"Instance"."clientName"` para o `client_name` atual ativo para que instâncias antigas migradas e instâncias criadas no interim apareçam juntas. Executa todo boot (não depende do import legado/sentinel).
+- Também corrige convenções de namespace para quem redefine `DATABASE_CONNECTION_CLIENT_NAME` em `custom_env` ou quiser mudar `client_name` manualmente nas Ajustes.
+
 ## 2.4.0-2
 
 - **Migração one-shot automática de base antiga** (default servido pelo path `/homeassistant/addons_config/evolution-api`):

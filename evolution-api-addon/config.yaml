@@ -1,5 +1,5 @@
 name: Evolution API
-version: "2.4.0-2"
+version: "2.4.0-3"
 slug: evolutionapi
 description: "WhatsApp 2.4.0 + Manager. ATENÇÃO: NÃO ATUALIZE EM PRODUÇÃO! Experimental. Faça backup completo antes."
 stage: experimental
@@ -40,6 +40,7 @@ options:
   ha_integration: false
   migrate_legacy_data: true
   legacy_data_path: "/homeassistant/addons_config/evolution-api"
+  client_name: "evolution_exchange"
   custom_env: ""
 schema:
   timezone: "str?"
@@ -59,5 +60,6 @@ schema:
   # One-time restoration from an older addon's PostgreSQL folder (sentinel in /data prevents repeat runs)
   migrate_legacy_data: "bool?"
   legacy_data_path: "str?"
+  client_name: "str(1,100)?"
   # Extra Evolution env vars in KEY=VALUE pairs separated by spaces (no shell operators)
   custom_env: "str?"

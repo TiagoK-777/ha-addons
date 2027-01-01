@@ -122,6 +122,7 @@ put "CACHE_LOCAL_ENABLED" "${CACHE_LOCAL_ENABLED}"
 put "CACHE_REDIS_URI" "${CACHE_REDIS_URI}"
 put "LOG_LEVEL" "ERROR,WARN,DEBUG,INFO"
 put "TELEMETRY_ENABLED" "false"
+put "DATABASE_CONNECTION_CLIENT_NAME" "$(get_opt client_name "" "evolution_exchange")"
 
 # -------------------------------------------------------------------------
 # Apply custom_env last (user overrides), safely without eval

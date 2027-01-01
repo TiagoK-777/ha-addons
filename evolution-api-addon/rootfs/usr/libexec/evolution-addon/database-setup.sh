@@ -115,5 +115,22 @@ if [ "${PREVIOUS_PROVIDER}" != "${DATABASE_PROVIDER}" ]; then
   fi
 fi
 
+# Align Instance.clientName namespace for embedded migrated databases so both
+# legacy rows (e.g. 'evolution_exchange' or NULL) and freshly created rows ('evolution')
+# show up under the active DATABASE_CONNECTION_CLIENT_NAME used by client queries.
+if [ "${EMBEDDED_DATABASE}" = "true" ] && [ -n "${DATABASE_CONNECTION_CLIENT_NAME:-}" ]; then
+  ESC_CLIENT_NAME=$(sql_str "${DATABASE_CONNECTION_CLIENT_NAME}")
+  Q_INSTANCE_TBL="\"Instance\""
+  # Check table exists on postgres-installed schemas before running UPDATE
+  HAS_INSTANCE=$(su-exec postgres psql -h /run/postgresql -p 5432 -U postgres -d evolution -At -c \
+    "SELECT to_regclass('public.\"Instance\"') IS NOT NULL")
+  if [ "${HAS_INSTANCE}" = "t" ]; then
+    bashio::log.info "Normalizando namespace clientName da tabela Instance para '${DATABASE_CONNECTION_CLIENT_NAME}'..."
+    su-exec postgres psql -h /run/postgresql -p 5432 -U postgres -d evolution \
+      -v ON_ERROR_STOP=1 -c \
+      "UPDATE public.\"Instance\" SET \"clientName\" = '${ESC_CLIENT_NAME}' WHERE \"clientName\" IS NULL OR \"clientName\" <> '${ESC_CLIENT_NAME}';" >/dev/null
+  fi
+fi
+
 bashio::log.info "Migrations concluídas com sucesso."
 exit 0
