@@ -1,0 +1,24 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to Evolution API",
+        "description": "Enter the URL reachable from Home Assistant Core (see add-on log for container IP, or host IP + port 49152) and the configured `apikey`.",
+        "data": {
+          "host": "Evolution API URL",
+          "api_key": "API key (apikey)",
+          "clientId": "Instance name (clientId)"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Failed to connect to Evolution API. Check the URL and that the add-on is running.",
+      "invalid_auth": "The API key (api_key) is invalid or unauthorized.",
+      "server_error": "The Evolution API server returned an internal error.",
+      "invalid_response": "Unexpected response from the Evolution API server. Verify the URL."
+    },
+    "abort": {
+      "already_configured": "This Evolution API URL is already configured."
+    }
+  }
+}

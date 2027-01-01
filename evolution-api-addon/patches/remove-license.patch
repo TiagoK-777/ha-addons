@@ -1,0 +1,1022 @@
+diff --git a/src/api/routes/license.router.ts b/src/api/routes/license.router.ts
+deleted file mode 100644
+index ace01acc..00000000
+--- a/src/api/routes/license.router.ts
++++ /dev/null
+@@ -1,75 +0,0 @@
+-// Public license endpoints — must NOT be behind auth, must work before activation.
+-// Mirrors evolution-go LicenseRoutes() in pkg/core/runtime.go.
+-
+-import { Logger } from '@config/logger.config';
+-import { Request, Response, Router } from 'express';
+-
+-import { activateWithCode, initRegistration, publicSnapshot, RuntimeContext } from '../../licensing/runtime';
+-import { readErrorMessage } from '../../licensing/transport';
+-
+-const logger = new Logger('LicenseRouter');
+-
+-export function buildLicenseRouter(rc: RuntimeContext): Router {
+-  const router = Router();
+-
+-  // GET /license/status — light-weight status check, used by the manager UI on boot.
+-  router.get('/status', (_req: Request, res: Response) => {
+-    res.status(200).json(publicSnapshot(rc));
+-  });
+-
+-  // GET /license/register?redirect_uri= — initiates registration, returns register_url.
+-  router.get('/register', async (req: Request, res: Response) => {
+-    if (rc.isActive()) {
+-      return res.status(200).json({ status: 'active', message: 'License is already active' });
+-    }
+-
+-    const redirectUri = (req.query.redirect_uri as string) || undefined;
+-
+-    // The redirect_uri is bound to the registration when it starts, so a pending
+-    // link is only reusable by a caller asking for the same redirect.
+-    if (rc.registerUrl && rc.registerRedirectUri === (redirectUri ?? '')) {
+-      return res.status(200).json({ status: 'pending', register_url: rc.registerUrl });
+-    }
+-
+-    try {
+-      const url = await initRegistration(rc, redirectUri);
+-      logger.info(`Registration URL issued: ${url}`);
+-      return res.status(200).json({ status: 'pending', register_url: url });
+-    } catch (err) {
+-      return res.status(502).json({
+-        error: 'Failed to contact licensing server',
+-        details: readErrorMessage(err),
+-      });
+-    }
+-  });
+-
+-  // GET /license/activate?code= — exchanges authorization code for api_key and activates.
+-  router.get('/activate', async (req: Request, res: Response) => {
+-    if (rc.isActive()) {
+-      return res.status(200).json({ status: 'active', message: 'License is already active' });
+-    }
+-
+-    const code = (req.query.code as string) || '';
+-    if (!code) {
+-      return res.status(400).json({
+-        error: 'Missing code parameter',
+-        message: 'Provide ?code=AUTHORIZATION_CODE from the registration callback.',
+-      });
+-    }
+-
+-    try {
+-      await activateWithCode(rc, code);
+-      return res.status(200).json({ status: 'active', message: 'License activated successfully!' });
+-    } catch (err) {
+-      const message = readErrorMessage(err);
+-      // Mirror Go: distinguish bad-request vs server error.
+-      const status = /invalid|expired/i.test(message) ? 400 : 502;
+-      return res.status(status).json({
+-        error: status === 400 ? 'Invalid or expired code' : 'Activation failed',
+-        details: message,
+-      });
+-    }
+-  });
+-
+-  return router;
+-}
+diff --git a/src/licensing/endpoint.ts b/src/licensing/endpoint.ts
+deleted file mode 100644
+index a8c387b5..00000000
+--- a/src/licensing/endpoint.ts
++++ /dev/null
+@@ -1,70 +0,0 @@
+-// Mirrors evolution-go/pkg/core/endpoint.go
+-//
+-// The licensing URL is **build-time only** — it gets baked into the bundle by
+-// tsup's `define` so the operator cannot point the running service at a
+-// different licensing server via env vars.
+-//
+-// In release builds the Dockerfile passes:
+-//   LICENSE_ENDPOINT_ENCODED=<hex>   (XOR-encoded URL)
+-//   LICENSE_ENDPOINT_XOR_KEY=<hex>   (XOR key)
+-//
+-// Use `node tools/encode-url.js https://license.evolutionfoundation.com.br`
+-// to generate the pair.
+-//
+-// In dev (vars empty), the URL is reconstructed from a parts array — same
+-// technique as evolution-go.
+-
+-// These two identifiers are replaced at bundle time by tsup `define`.
+-// Do NOT inline them or read them from process.env — see tsup.config.ts.
+-declare const __LICENSE_ENDPOINT_ENCODED__: string;
+-declare const __LICENSE_ENDPOINT_XOR_KEY__: string;
+-
+-const encodedEP = typeof __LICENSE_ENDPOINT_ENCODED__ === 'string' ? __LICENSE_ENDPOINT_ENCODED__ : '';
+-const xorKey = typeof __LICENSE_ENDPOINT_XOR_KEY__ === 'string' ? __LICENSE_ENDPOINT_XOR_KEY__ : '';
+-
+-export function resolveEndpoint(): string {
+-  if (encodedEP && xorKey) {
+-    return decodeXOR(encodedEP, xorKey);
+-  }
+-  // Dev fallback — assembled at runtime, not a single string literal.
+-  const parts = [
+-    'h',
+-    'tt',
+-    'ps',
+-    '://',
+-    'li',
+-    'ce',
+-    'nse',
+-    '.',
+-    'ev',
+-    'ol',
+-    'ut',
+-    'io',
+-    'nf',
+-    'ou',
+-    'nd',
+-    'at',
+-    'io',
+-    'n.',
+-    'co',
+-    'm.',
+-    'br',
+-  ];
+-  return parts.join('');
+-}
+-
+-function decodeXOR(enc: string, key: string): string {
+-  const encBytes = hexDec(enc);
+-  const keyBytes = hexDec(key);
+-  if (keyBytes.length === 0) return '';
+-  const out = Buffer.alloc(encBytes.length);
+-  for (let i = 0; i < encBytes.length; i++) {
+-    out[i] = encBytes[i] ^ keyBytes[i % keyBytes.length];
+-  }
+-  return out.toString('utf8');
+-}
+-
+-function hexDec(s: string): Buffer {
+-  if (s.length % 2 !== 0) return Buffer.alloc(0);
+-  return Buffer.from(s, 'hex');
+-}
+diff --git a/src/licensing/integrity.ts b/src/licensing/integrity.ts
+deleted file mode 100644
+index e9f22c49..00000000
+--- a/src/licensing/integrity.ts
++++ /dev/null
+@@ -1,31 +0,0 @@
+-// Mirrors evolution-go/pkg/core/integrity.go — but as PLACEHOLDERS.
+-// On the Go side, these hashes feed whatsmeow's session store. On evolution-api
+-// we use Baileys, which doesn't consume them. Kept here so the licensing module
+-// presents the same surface area in case the licensing server starts asking for
+-// integrity tokens in the future.
+-
+-import { createHash } from 'crypto';
+-
+-import { RuntimeContext } from './runtime';
+-
+-let runtimeSalt: Buffer = Buffer.from([0]);
+-
+-export function activateIntegrity(rc: RuntimeContext): void {
+-  if (!rc) return;
+-  runtimeSalt = createHash('sha256')
+-    .update(rc.apiKey + rc.instanceId + 'ev0')
+-    .digest();
+-}
+-
+-export function computeSessionSeed(instanceName: string, rc: RuntimeContext): Buffer | null {
+-  if (!rc || !rc.isActive()) return null;
+-  return createHash('sha256').update(instanceName).update(rc.apiKey).update(runtimeSalt).digest().subarray(0, 16);
+-}
+-
+-export function deriveInstanceToken(instanceID: string, rc: RuntimeContext): string {
+-  if (!rc || !rc.isActive()) return '';
+-  return createHash('sha256')
+-    .update(instanceID + rc.apiKey)
+-    .digest('hex')
+-    .slice(0, 16);
+-}
+diff --git a/src/licensing/model.ts b/src/licensing/model.ts
+deleted file mode 100644
+index 3cd2c6b5..00000000
+--- a/src/licensing/model.ts
++++ /dev/null
+@@ -1,43 +0,0 @@
+-// Mirrors evolution-go/pkg/core/model.go
+-// Persisted as key/value rows in the RuntimeConfig table.
+-
+-export const ConfigKey = {
+-  InstanceID: 'instance_id',
+-  APIKey: 'api_key',
+-  Tier: 'tier',
+-  CustomerID: 'customer_id',
+-} as const;
+-
+-export type ConfigKey = (typeof ConfigKey)[keyof typeof ConfigKey];
+-
+-export interface RuntimeData {
+-  apiKey: string;
+-  tier: string;
+-  customerId: number;
+-}
+-
+-export interface LicenseStatusResponse {
+-  status: 'active' | 'inactive';
+-  instance_id: string;
+-  api_key?: string;
+-}
+-
+-export interface RegisterInitResponse {
+-  register_url: string;
+-  token: string;
+-}
+-
+-export interface RegisterExchangeResponse {
+-  api_key: string;
+-  tier: string;
+-  customer_id: number;
+-}
+-
+-export interface RuntimeContextSnapshot {
+-  active: boolean;
+-  apiKey: string;
+-  instanceId: string;
+-  tier: string;
+-  version: string;
+-  registerUrl: string;
+-}
+diff --git a/src/licensing/runtime.ts b/src/licensing/runtime.ts
+deleted file mode 100644
+index 1516c8e3..00000000
+--- a/src/licensing/runtime.ts
++++ /dev/null
+@@ -1,525 +0,0 @@
+-// Mirrors evolution-go/pkg/core/runtime.go — license lifecycle + Express gate middleware.
+-//
+-// Bootstrap order (called from src/main.ts):
+-//   1. setDB(prisma)
+-//   2. const rc = await initializeRuntime({ tier, version, globalApiKey })
+-//   3. app.use(gateMiddleware(rc))   ← before business routers
+-//   4. registerLicenseRoutes(app, rc)
+-//   5. startHeartbeat(rc, startedAt)
+-//   6. process.on('SIGTERM', () => shutdown(rc))
+-
+-import { Logger } from '@config/logger.config';
+-import { createHash } from 'crypto';
+-import { NextFunction, Request, Response } from 'express';
+-
+-import { activateIntegrity } from './integrity';
+-import { RegisterExchangeResponse, RuntimeContextSnapshot } from './model';
+-import { loadOrCreateInstanceID, loadRuntimeData, saveRuntimeData } from './store';
+-import { isRejectedCredential, postSigned, postUnsigned, readErrorMessage } from './transport';
+-
+-const logger = new Logger('Licensing');
+-
+-const HEARTBEAT_INTERVAL_MS = 30 * 60 * 1000; // 30 minutes — same as Go.
+-const DOCS_URL = 'https://docs.evolutionfoundation.com.br/licensing';
+-
+-interface InitializeOptions {
+-  tier?: string;
+-  version?: string;
+-  globalApiKey?: string;
+-}
+-
+-/**
+- * RuntimeContext holds the licensing state. Required by middleware and routes.
+- * Mirrors the Go RuntimeContext (atomics replaced with plain fields — Node is single-threaded).
+- */
+-export class RuntimeContext {
+-  public apiKey = '';
+-  public instanceId = '';
+-  public tier: string;
+-  public version: string;
+-  public registerUrl = '';
+-  public registerToken = '';
+-  public registerRedirectUri = '';
+-
+-  private active = false;
+-  private ctxHash: Buffer = Buffer.alloc(32);
+-  private msgSent = 0;
+-  private msgRecv = 0;
+-
+-  constructor(
+-    public readonly globalApiKey: string,
+-    tier: string,
+-    version: string,
+-  ) {
+-    this.tier = tier;
+-    this.version = version;
+-  }
+-
+-  isActive(): boolean {
+-    return this.active;
+-  }
+-
+-  setActive(active: boolean): void {
+-    this.active = active;
+-  }
+-
+-  contextHash(): Buffer {
+-    return this.ctxHash;
+-  }
+-
+-  recomputeContextHash(): void {
+-    this.ctxHash = createHash('sha256')
+-      .update(this.apiKey + this.instanceId)
+-      .digest();
+-  }
+-
+-  trackMessageSent(): void {
+-    this.msgSent += 1;
+-  }
+-
+-  trackMessageRecv(): void {
+-    this.msgRecv += 1;
+-  }
+-
+-  collectAndResetSent(): number {
+-    const v = this.msgSent;
+-    this.msgSent = 0;
+-    return v;
+-  }
+-
+-  collectAndResetRecv(): number {
+-    const v = this.msgRecv;
+-    this.msgRecv = 0;
+-    return v;
+-  }
+-
+-  snapshot(): RuntimeContextSnapshot {
+-    return {
+-      active: this.active,
+-      apiKey: this.apiKey,
+-      instanceId: this.instanceId,
+-      tier: this.tier,
+-      version: this.version,
+-      registerUrl: this.registerUrl,
+-    };
+-  }
+-}
+-
+-let globalRC: RuntimeContext | null = null;
+-
+-/** Globally-callable counters (mirror Go's TrackMessageSent/Recv). */
+-export function trackMessageSent(): void {
+-  globalRC?.trackMessageSent();
+-}
+-export function trackMessageRecv(): void {
+-  globalRC?.trackMessageRecv();
+-}
+-
+-/**
+- * Step-by-step boot:
+- *   1. Load or create instance ID (hardware-based, persistent)
+- *   2. If license exists in DB → activate locally (works even if licensing server is down)
+- *   3. If no license but globalApiKey is set → try to use it as api_key
+- *   4. Otherwise → try EVOLUTION_OPERATOR_EMAIL auto-activation
+- *   5. Otherwise → inactive; gate middleware will return 503 until activation
+- */
+-export async function initializeRuntime(opts: InitializeOptions = {}): Promise<RuntimeContext> {
+-  const tier = opts.tier || 'evolution-api';
+-  const version = opts.version || 'unknown';
+-  const globalApiKey = opts.globalApiKey ?? '';
+-
+-  const rc = new RuntimeContext(globalApiKey, tier, version);
+-
+-  // Step 1: Instance ID (hardware-based, persistent across restarts).
+-  try {
+-    rc.instanceId = await loadOrCreateInstanceID();
+-  } catch (err) {
+-    if ((err as { code?: string })?.code === 'P2021') {
+-      // Prisma error P2021 = "table does not exist" — almost always means
+-      // the operator skipped `npm run db:deploy` after upgrading.
+-      logger.error('╔══════════════════════════════════════════════════════════╗');
+-      logger.error('║          Database is missing the licensing table          ║');
+-      logger.error('╚══════════════════════════════════════════════════════════╝');
+-      logger.error('The RuntimeConfig table was not found in the database.');
+-      logger.error('Run the migration and restart:');
+-      logger.error('  npm run db:deploy');
+-      logger.error(`Docs: ${DOCS_URL}`);
+-      process.exit(1);
+-    }
+-    throw err;
+-  }
+-
+-  // Step 2: Try loading existing license from DB.
+-  const stored = await loadRuntimeData();
+-  if (stored && stored.apiKey) {
+-    rc.apiKey = stored.apiKey;
+-    logger.info(`License found: ${maskKey(stored.apiKey)}`);
+-
+-    // License exists → always activate locally. Even if the licensing server is unreachable,
+-    // the service must keep working.
+-    rc.recomputeContextHash();
+-    rc.setActive(true);
+-    activateIntegrity(rc);
+-    logger.info('License activated successfully');
+-
+-    // Notify the licensing server async — failure is acceptable (telemetry only).
+-    activateInstance(rc).catch((err) => {
+-      logger.warn(`Remote activation notice failed (non-blocking): ${readErrorMessage(err)}`);
+-    });
+-  } else if (rc.globalApiKey) {
+-    // No license in DB but globalApiKey is set — try using it as api_key.
+-    rc.apiKey = rc.globalApiKey;
+-    try {
+-      await activateInstance(rc);
+-      // globalApiKey is a valid api_key — save to DB and activate.
+-      await saveRuntimeData({ apiKey: rc.globalApiKey, tier, customerId: 0 });
+-      rc.recomputeContextHash();
+-      rc.setActive(true);
+-      activateIntegrity(rc);
+-      logger.info('Global API key accepted — license saved and activated');
+-    } catch (err) {
+-      rc.apiKey = '';
+-      logger.debug(`Global API key not accepted by licensing server: ${readErrorMessage(err)}`);
+-      // Only a key the server refused may be replaced by an e-mail issued one;
+-      // outages and save errors keep the operator's key for the next boot.
+-      if (isRejectedCredential(err)) {
+-        await autoRegisterOrWait(rc);
+-      } else {
+-        printRegistrationBanner(rc);
+-        rc.setActive(false);
+-      }
+-    }
+-  } else {
+-    await autoRegisterOrWait(rc);
+-  }
+-
+-  globalRC = rc;
+-  return rc;
+-}
+-
+-/**
+- * Last boot step when no stored license applies: try silent activation via
+- * EVOLUTION_OPERATOR_EMAIL, otherwise stay inactive until the browser flow runs.
+- */
+-async function autoRegisterOrWait(rc: RuntimeContext): Promise<void> {
+-  if (await tryAutoRegisterFromEnv(rc)) {
+-    logger.info('License activated automatically via EVOLUTION_OPERATOR_EMAIL');
+-    return;
+-  }
+-  printRegistrationBanner(rc);
+-  rc.setActive(false);
+-}
+-
+-/**
+- * tryAutoRegisterFromEnv attempts a silent license activation using only the
+- * operator email from EVOLUTION_OPERATOR_EMAIL. Whether the email alone is enough
+- * to get a key is decided by the licensing server.
+- *
+- * Returns true on success. Returns false on any failure — the caller is expected
+- * to fall back to the manual flow. Non-fatal best-effort path.
+- */
+-async function tryAutoRegisterFromEnv(rc: RuntimeContext): Promise<boolean> {
+-  const email = (process.env.EVOLUTION_OPERATOR_EMAIL ?? '').trim();
+-  if (!email) return false;
+-
+-  const payload = {
+-    email,
+-    tier: rc.tier,
+-    version: rc.version,
+-    instance_id: rc.instanceId,
+-  };
+-
+-  let resp;
+-  try {
+-    resp = await postUnsigned<{
+-      status?: string;
+-      api_key?: string;
+-      customer_id?: number;
+-      tier?: string;
+-    }>('/v1/register/auto', payload);
+-  } catch (err) {
+-    // Axios throws on non-2xx. Distinguish 404 (expected first-time path) from real errors.
+-    const msg = readErrorMessage(err);
+-    const isAxiosError = typeof err === 'object' && err !== null && 'response' in err;
+-    const status = isAxiosError ? (err as { response?: { status?: number } }).response?.status : undefined;
+-
+-    if (status === 404) {
+-      logger.info('Auto-activation skipped — email not registered yet (first time?). Falling back to manual flow.');
+-    } else if (status === 403) {
+-      logger.warn(`Auto-activation rejected (403): ${msg}. Falling back to manual flow.`);
+-    } else if (status === 409) {
+-      logger.warn(`Auto-activation rejected (409): ${msg}. Falling back to manual flow.`);
+-    } else {
+-      logger.warn(`Auto-activation skipped — ${msg}`);
+-    }
+-    return false;
+-  }
+-
+-  const data = resp.data;
+-  if (!data?.api_key) {
+-    logger.warn('Auto-activation response missing api_key');
+-    return false;
+-  }
+-
+-  rc.apiKey = data.api_key;
+-
+-  try {
+-    await saveRuntimeData({
+-      apiKey: data.api_key,
+-      tier: rc.tier,
+-      customerId: data.customer_id ?? 0,
+-    });
+-  } catch (err) {
+-    logger.warn(`Auto-activation: could not persist license: ${readErrorMessage(err)}`);
+-    // Don't fail — in-memory state is still usable; just won't survive restart.
+-  }
+-
+-  rc.recomputeContextHash();
+-  rc.setActive(true);
+-  activateIntegrity(rc);
+-  return true;
+-}
+-
+-function printRegistrationBanner(rc?: RuntimeContext): void {
+-  logger.warn('╔══════════════════════════════════════════════════════════╗');
+-  logger.warn('║              License Registration Required               ║');
+-  logger.warn('╚══════════════════════════════════════════════════════════╝');
+-  logger.warn('This Evolution API instance is not activated yet.');
+-  logger.warn('API endpoints will return HTTP 503 until activation.');
+-  logger.warn('');
+-  logger.warn('To activate:');
+-  logger.warn('  1. Open the manager at /manager/login on this host');
+-  logger.warn('  2. Or set AUTHENTICATION_API_KEY in your .env with a valid licensing key');
+-  logger.warn(`  3. Docs: ${DOCS_URL}`);
+-  if (rc?.instanceId) {
+-    logger.warn('');
+-    logger.warn(`Instance ID: ${rc.instanceId}`);
+-  }
+-}
+-
+-function maskKey(key: string): string {
+-  if (key.length < 12) return '***';
+-  return `${key.slice(0, 8)}...${key.slice(-4)}`;
+-}
+-
+-/** Validates context. Returns [active, registerUrl]. */
+-export function validateContext(rc: RuntimeContext | null): [boolean, string] {
+-  if (!rc) return [false, ''];
+-  if (!rc.isActive()) return [false, rc.registerUrl];
+-  // Verify hash integrity.
+-  const expected = createHash('sha256')
+-    .update(rc.apiKey + rc.instanceId)
+-    .digest();
+-  const actual = rc.contextHash();
+-  if (!expected.equals(actual)) return [false, ''];
+-  return [true, ''];
+-}
+-
+-/**
+- * Express middleware that blocks all API requests when the license is not active.
+- * License routes (/license/*), assets, manager UI, health and websocket always pass.
+- */
+-export function gateMiddleware(rc: RuntimeContext) {
+-  return (req: Request, res: Response, next: NextFunction) => {
+-    const path = req.path;
+-
+-    // Always pass: health, license routes, manager UI, static assets.
+-    if (
+-      path === '/' ||
+-      path === '/health' ||
+-      path === '/server/ok' ||
+-      path === '/favicon.ico' ||
+-      path === '/license/status' ||
+-      path === '/license/register' ||
+-      path === '/license/activate' ||
+-      path.startsWith('/manager') ||
+-      path.startsWith('/assets') ||
+-      path.startsWith('/store') ||
+-      path === '/ws' ||
+-      /\.(svg|css|js|png|ico|woff2?|ttf|map)$/i.test(path)
+-    ) {
+-      return next();
+-    }
+-
+-    const [valid] = validateContext(rc);
+-    if (!valid) {
+-      const scheme = (req.headers['x-forwarded-proto'] as string) || req.protocol;
+-      const host = req.headers.host;
+-      const managerUrl = `${scheme}://${host}/manager/login`;
+-
+-      return res.status(503).json({
+-        error: 'service not activated',
+-        code: 'LICENSE_REQUIRED',
+-        register_url: managerUrl,
+-        instance_id: rc.instanceId,
+-        docs_url: DOCS_URL,
+-        message: `This Evolution API instance is not activated. Open ${managerUrl} to activate, or set AUTHENTICATION_API_KEY in your .env with a valid licensing key. Docs: ${DOCS_URL}`,
+-      });
+-    }
+-
+-    next();
+-  };
+-}
+-
+-/** Resolves an authorization_code into a real api_key — falls back to the input if exchange fails. */
+-async function exchangeCode(code: string, instanceId: string): Promise<string | null> {
+-  try {
+-    const resp = await postUnsigned<RegisterExchangeResponse>('/v1/register/exchange', {
+-      authorization_code: code,
+-      instance_id: instanceId,
+-    });
+-    return resp.data?.api_key || null;
+-  } catch {
+-    return null;
+-  }
+-}
+-
+-async function resolveApiKey(authCodeOrKey: string, instanceId: string): Promise<string> {
+-  const exchanged = await exchangeCode(authCodeOrKey, instanceId);
+-  if (exchanged) return exchanged;
+-  // Fallback: treat as api_key directly (mirrors Go behaviour).
+-  return authCodeOrKey;
+-}
+-
+-/** Completes activation after the registration callback. */
+-export async function completeActivation(
+-  rc: RuntimeContext,
+-  authCodeOrKey: string,
+-  tier: string,
+-  customerId: number,
+-): Promise<void> {
+-  const apiKey = await resolveApiKey(authCodeOrKey, rc.instanceId);
+-  rc.apiKey = apiKey;
+-  rc.registerUrl = '';
+-  rc.registerToken = '';
+-
+-  try {
+-    await saveRuntimeData({ apiKey, tier, customerId });
+-  } catch (err) {
+-    logger.warn(`Could not save license: ${readErrorMessage(err)}`);
+-  }
+-
+-  await activateInstance(rc);
+-
+-  rc.recomputeContextHash();
+-  rc.setActive(true);
+-  activateIntegrity(rc);
+-
+-  logger.info(`License activated. Key: ${maskKey(apiKey)} (tier: ${tier})`);
+-
+-  // Send first heartbeat immediately after activation.
+-  sendHeartbeat(rc, 0).catch((err) => {
+-    logger.warn(`First heartbeat failed: ${readErrorMessage(err)}`);
+-  });
+-}
+-
+-async function activateInstance(rc: RuntimeContext): Promise<void> {
+-  const resp = await postSigned<{ status: string }>(
+-    '/v1/activate',
+-    { instance_id: rc.instanceId, version: rc.version },
+-    rc.apiKey,
+-  );
+-  if (resp.data?.status !== 'active') {
+-    throw new Error(`activation returned status: ${resp.data?.status}`);
+-  }
+-}
+-
+-async function sendHeartbeat(rc: RuntimeContext, uptimeSeconds: number): Promise<void> {
+-  const msgSent = rc.collectAndResetSent();
+-  const msgRecv = rc.collectAndResetRecv();
+-
+-  const payload: Record<string, unknown> = {
+-    instance_id: rc.instanceId,
+-    uptime_seconds: uptimeSeconds,
+-    version: rc.version,
+-  };
+-
+-  if (msgSent > 0 || msgRecv > 0) {
+-    const bundle: Record<string, number> = {};
+-    if (msgSent > 0) bundle.messages_sent = msgSent;
+-    if (msgRecv > 0) bundle.messages_recv = msgRecv;
+-    payload.telemetry_bundle = bundle;
+-  }
+-
+-  try {
+-    await postSigned('/v1/heartbeat', payload, rc.apiKey);
+-  } catch (err) {
+-    // Re-add counters so they're not lost.
+-    for (let i = 0; i < msgSent; i++) rc.trackMessageSent();
+-    for (let i = 0; i < msgRecv; i++) rc.trackMessageRecv();
+-    throw err;
+-  }
+-}
+-
+-/** Starts the periodic heartbeat. Fire-and-forget — failures never block the service. */
+-export function startHeartbeat(rc: RuntimeContext, startTime: Date): NodeJS.Timeout {
+-  return setInterval(async () => {
+-    if (!rc.isActive()) return;
+-    const uptime = Math.floor((Date.now() - startTime.getTime()) / 1000);
+-    try {
+-      await sendHeartbeat(rc, uptime);
+-    } catch (err) {
+-      logger.warn(`Heartbeat failed (non-blocking): ${readErrorMessage(err)}`);
+-    }
+-  }, HEARTBEAT_INTERVAL_MS).unref();
+-}
+-
+-/** Notifies the licensing server about shutdown. Best-effort. */
+-export async function shutdown(rc: RuntimeContext | null): Promise<void> {
+-  if (!rc || !rc.apiKey) return;
+-  try {
+-    await postSigned('/v1/deactivate', { instance_id: rc.instanceId }, rc.apiKey);
+-  } catch {
+-    // Best-effort.
+-  }
+-}
+-
+-/** Initiates a registration flow with the licensing server. Updates rc.registerUrl. */
+-export async function initRegistration(rc: RuntimeContext, redirectUri?: string): Promise<string> {
+-  const payload: Record<string, string> = {
+-    tier: rc.tier,
+-    version: rc.version,
+-    instance_id: rc.instanceId,
+-  };
+-  if (redirectUri) payload.redirect_uri = redirectUri;
+-
+-  const resp = await postUnsigned<{ register_url: string; token: string }>('/v1/register/init', payload);
+-  rc.registerUrl = resp.data?.register_url ?? '';
+-  rc.registerToken = resp.data?.token ?? '';
+-  rc.registerRedirectUri = redirectUri ?? '';
+-  return rc.registerUrl;
+-}
+-
+-/** Handles the activation callback — exchanges code, saves and activates. */
+-export async function activateWithCode(rc: RuntimeContext, code: string): Promise<void> {
+-  const exchangeResp = await postUnsigned<RegisterExchangeResponse>('/v1/register/exchange', {
+-    authorization_code: code,
+-    instance_id: rc.instanceId,
+-  });
+-
+-  const result = exchangeResp.data;
+-  if (!result?.api_key) {
+-    throw new Error('Invalid or expired code');
+-  }
+-
+-  await completeActivation(rc, result.api_key, result.tier, result.customer_id);
+-}
+-
+-/** Convenience helper for routes that need a public-safe view of the runtime. */
+-export function publicSnapshot(rc: RuntimeContext): {
+-  status: 'active' | 'inactive';
+-  instance_id: string;
+-  api_key?: string;
+-} {
+-  const out: { status: 'active' | 'inactive'; instance_id: string; api_key?: string } = {
+-    status: rc.isActive() ? 'active' : 'inactive',
+-    instance_id: rc.instanceId,
+-  };
+-  if (rc.apiKey) out.api_key = maskKey(rc.apiKey);
+-  return out;
+-}
+-
+-/** Required by Express app.set('licensing', rc) so routes can pull it from req.app.locals. */
+-export function getRuntimeContext(): RuntimeContext | null {
+-  return globalRC;
+-}
+diff --git a/src/licensing/store.ts b/src/licensing/store.ts
+deleted file mode 100644
+index c9121289..00000000
+--- a/src/licensing/store.ts
++++ /dev/null
+@@ -1,109 +0,0 @@
+-// Mirrors evolution-go/pkg/core/store.go
+-// Persists license + instance ID as key/value rows in RuntimeConfig (Prisma).
+-
+-import { PrismaRepository } from '@api/repository/repository.service';
+-import { randomUUID } from 'crypto';
+-import { hostname, networkInterfaces } from 'os';
+-
+-import { ConfigKey, RuntimeData } from './model';
+-
+-let globalDB: PrismaRepository | null = null;
+-
+-export function setDB(db: PrismaRepository): void {
+-  globalDB = db;
+-}
+-
+-function requireDB(): PrismaRepository {
+-  if (!globalDB) {
+-    throw new Error('licensing: database not set, call setDB first');
+-  }
+-  return globalDB;
+-}
+-
+-async function getConfig(key: string): Promise<string | null> {
+-  const db = requireDB();
+-  const row = await db.runtimeConfig.findUnique({ where: { key } });
+-  return row?.value ?? null;
+-}
+-
+-async function setConfig(key: string, value: string): Promise<void> {
+-  const db = requireDB();
+-  await db.runtimeConfig.upsert({
+-    where: { key },
+-    create: { key, value },
+-    update: { value },
+-  });
+-}
+-
+-async function deleteConfig(key: string): Promise<void> {
+-  const db = requireDB();
+-  await db.runtimeConfig.deleteMany({ where: { key } });
+-}
+-
+-export async function loadRuntimeData(): Promise<RuntimeData | null> {
+-  const apiKey = await getConfig(ConfigKey.APIKey);
+-  if (!apiKey) return null;
+-
+-  const tier = (await getConfig(ConfigKey.Tier)) ?? '';
+-  const customerIDStr = (await getConfig(ConfigKey.CustomerID)) ?? '';
+-  const customerId = parseInt(customerIDStr, 10) || 0;
+-
+-  return { apiKey, tier, customerId };
+-}
+-
+-export async function saveRuntimeData(rd: RuntimeData): Promise<void> {
+-  await setConfig(ConfigKey.APIKey, rd.apiKey);
+-  await setConfig(ConfigKey.Tier, rd.tier);
+-  if (rd.customerId > 0) {
+-    await setConfig(ConfigKey.CustomerID, String(rd.customerId));
+-  }
+-}
+-
+-export async function removeRuntimeData(): Promise<void> {
+-  await deleteConfig(ConfigKey.APIKey);
+-  await deleteConfig(ConfigKey.Tier);
+-  await deleteConfig(ConfigKey.CustomerID);
+-}
+-
+-export async function loadOrCreateInstanceID(): Promise<string> {
+-  const existing = await getConfig(ConfigKey.InstanceID);
+-  if (existing && existing.length === 36) return existing;
+-
+-  // Generate hardware-based instance ID (hostname + primary MAC).
+-  const id = generateHardwareID() || randomUUID();
+-  await setConfig(ConfigKey.InstanceID, id);
+-  return id;
+-}
+-
+-function generateHardwareID(): string {
+-  const host = hostname() ?? '';
+-  const mac = getPrimaryMAC();
+-  if (!host && !mac) return '';
+-
+-  const seed = `${host}|${mac}`;
+-  const buf = Buffer.alloc(16);
+-  buf.write(seed, 0, Math.min(seed.length, 16), 'utf8');
+-  for (let i = 16; i < seed.length; i++) {
+-    buf[i % 16] ^= seed.charCodeAt(i);
+-  }
+-  buf[6] = (buf[6] & 0x0f) | 0x40; // version 4
+-  buf[8] = (buf[8] & 0x3f) | 0x80; // variant
+-  return formatUUID(buf);
+-}
+-
+-function getPrimaryMAC(): string {
+-  const ifaces = networkInterfaces();
+-  for (const name of Object.keys(ifaces)) {
+-    for (const iface of ifaces[name] ?? []) {
+-      if (iface.internal) continue;
+-      if (!iface.mac || iface.mac === '00:00:00:00:00:00') continue;
+-      return iface.mac;
+-    }
+-  }
+-  return '';
+-}
+-
+-function formatUUID(b: Buffer): string {
+-  const hex = b.toString('hex');
+-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+-}
+diff --git a/src/licensing/transport.ts b/src/licensing/transport.ts
+deleted file mode 100644
+index 5923e670..00000000
+--- a/src/licensing/transport.ts
++++ /dev/null
+@@ -1,57 +0,0 @@
+-// Mirrors evolution-go/pkg/core/transport.go
+-// HTTP transport for licensing server calls. Signed = HMAC-SHA256(body, apiKey).
+-
+-import axios, { AxiosResponse } from 'axios';
+-import { createHmac } from 'crypto';
+-
+-import { resolveEndpoint } from './endpoint';
+-
+-const httpClient = axios.create({ timeout: 10_000 });
+-
+-export function signPayload(body: string, secret: string): string {
+-  return createHmac('sha256', secret).update(body).digest('hex');
+-}
+-
+-export async function postSigned<T = unknown>(
+-  path: string,
+-  payload: unknown,
+-  apiKey: string,
+-): Promise<AxiosResponse<T>> {
+-  const body = JSON.stringify(payload);
+-  return httpClient.post<T>(resolveEndpoint() + path, body, {
+-    headers: {
+-      'Content-Type': 'application/json',
+-      'X-Api-Key': apiKey,
+-      'X-Signature': signPayload(body, apiKey),
+-    },
+-    // We surface non-2xx as throws — same as the Go path that checks resp.StatusCode.
+-  });
+-}
+-
+-export async function postUnsigned<T = unknown>(path: string, payload: unknown): Promise<AxiosResponse<T>> {
+-  return httpClient.post<T>(resolveEndpoint() + path, payload, {
+-    headers: { 'Content-Type': 'application/json' },
+-  });
+-}
+-
+-export async function getUnsigned<T = unknown>(path: string): Promise<AxiosResponse<T>> {
+-  return httpClient.get<T>(resolveEndpoint() + path);
+-}
+-
+-/** True when the licensing server answered and refused the credential (401/403). */
+-export function isRejectedCredential(err: unknown): boolean {
+-  const status = axios.isAxiosError(err) ? err.response?.status : undefined;
+-  return status === 401 || status === 403;
+-}
+-
+-export function readErrorMessage(err: unknown): string {
+-  if (axios.isAxiosError(err)) {
+-    const data = err.response?.data as { message?: string; error?: string } | undefined;
+-    const msg = data?.message ?? data?.error;
+-    if (msg) return `${String(msg).toLowerCase()} (HTTP ${err.response?.status ?? 'n/a'})`;
+-    if (err.response) return `HTTP ${err.response.status}`;
+-    return err.message;
+-  }
+-  if (err instanceof Error) return err.message;
+-  return 'unknown error';
+-}
+diff --git a/src/main.ts b/src/main.ts
+index f49f6456..c0d8ae26 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -5,7 +5,6 @@ import '@utils/instrumentSentry';
+ import { ProviderFiles } from '@api/provider/sessions';
+ import { PrismaRepository } from '@api/repository/repository.service';
+ import { HttpStatus, router } from '@api/routes/index.router';
+-import { buildLicenseRouter } from '@api/routes/license.router';
+ import { eventManager, waMonitor } from '@api/server.module';
+ import {
+   Auth,
+@@ -19,8 +18,6 @@ import {
+ import { onUnexpectedError } from '@config/error.config';
+ import { Logger } from '@config/logger.config';
+ import { ROOT_DIR } from '@config/path.config';
+-import { gateMiddleware, initializeRuntime, shutdown, startHeartbeat } from '@licensing/runtime';
+-import { setDB } from '@licensing/store';
+ import * as Sentry from '@sentry/node';
+ import { isCorsOriginAllowed } from '@utils/corsOrigin';
+ import { ServerUP } from '@utils/server-up';
+@@ -48,17 +45,6 @@ async function bootstrap() {
+   const prismaRepository = new PrismaRepository(configService);
+   await prismaRepository.onModuleInit();
+ 
+-  // Licensing — must be initialized after Prisma is connected and BEFORE any
+-  // business router is registered. The gate middleware sits in front of routes
+-  // and returns 503 LICENSE_REQUIRED if the license is not active yet.
+-  setDB(prismaRepository);
+-  const licensingRC = await initializeRuntime({
+-    tier: 'evolution-api',
+-    version: process.env.npm_package_version || 'unknown',
+-    globalApiKey: configService.get<Auth>('AUTHENTICATION').API_KEY.KEY,
+-  });
+-  const startedAt = new Date();
+-
+   app.use(
+     cors({
+       origin(requestOrigin, callback) {
+@@ -89,9 +75,8 @@ async function bootstrap() {
+ 
+   app.use('/store', express.static(join(ROOT_DIR, 'store')));
+ 
+-  // Licensing — public routes (always work) and gate middleware (blocks rest).
+-  app.use('/license', buildLicenseRouter(licensingRC));
+-  app.use(gateMiddleware(licensingRC));
++  // Fork: sem licenciamento. O Manager consulta esta rota antes do login.
++  app.get('/license/status', (_req, res) => res.json({ status: 'active' }));
+ 
+   app.use('/', router);
+ 
+@@ -187,17 +172,7 @@ async function bootstrap() {
+ 
+   server.listen(httpServer.PORT, () => logger.log(httpServer.TYPE.toUpperCase() + ' - ON: ' + httpServer.PORT));
+ 
+-  // Start licensing heartbeat (30 min) — fire-and-forget.
+-  startHeartbeat(licensingRC, startedAt);
+-
+-  // Notify the licensing server about graceful shutdown.
+-  const onSignal = async () => {
+-    try {
+-      await shutdown(licensingRC);
+-    } finally {
+-      process.exit(0);
+-    }
+-  };
++  const onSignal = () => process.exit(0);
+   process.on('SIGTERM', onSignal);
+   process.on('SIGINT', onSignal);
+ 

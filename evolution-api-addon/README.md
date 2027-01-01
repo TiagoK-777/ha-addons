@@ -1,25 +1,25 @@
-<h1 align="center">Evolution Api</h1>
+# Evolution API 2.4.0 para Home Assistant
 
-<div align="center">
+> [!CAUTION]
+> ## ⚠️ NÃO ATUALIZE ESTE ADD-ON EM PRODUÇÃO!
+> **Esta versão é experimental / de testes — não é recomendada para ambientes em produção com automações que não podem parar.**
+>
+> **Se você realmente decidir atualizar por conta e risco:**
+> 1. **Faça um backup completo do Home Assistant ANTES** (ex.: **Configurações → Sistema → Backups → Fazer backup completo**, incluindo **dados dos add-ons** deste add-on e da configuração do HA).
+> 2. **Baixe e guarde uma cópia do backup fora da máquina do HA** (se der errado e precisar restaurar do zero, você precisa do arquivo em outro lugar).
+> 3. **Teste preferencialmente num ambiente separado / instância não produtiva** ou aceite o risco de parada de WhatsApp, recriação do banco ou reconfiguração manual das opções.
 
-[![Grupo Whatsapp](https://img.shields.io/badge/Group-WhatsApp-%2322BC18)](https://evolution-api.com/whatsapp)
-[![Comunidade Discord](https://img.shields.io/badge/Discord-Community-blue)](https://evolution-api.com/discord)
-[![Coleção Postman](https://img.shields.io/badge/Postman-Collection-orange)](https://evolution-api.com/postman) 
-[![Documentação](https://img.shields.io/badge/Documentation-Official-green)](https://doc.evolution-api.com)
-[![Licença](https://img.shields.io/badge/license-Apache--2.0-blue)](./LICENSE)
-[![Suporte](https://img.shields.io/badge/Donation-picpay-green)](https://app.picpay.com/user/davidsongomes1998)
-[![Patrocinadores](https://img.shields.io/badge/Github-sponsor-orange)](https://github.com/sponsors/EvolutionAPI)
+Add-on completo para rodar a **Evolution API 2.4.0** dentro do Home Assistant OS / Supervised.
 
-A Evolution API começou como uma API de controlador do WhatsApp baseada em [CodeChat](https://github.com/code-chat-br/whatsapp-api), que, por sua vez, implementou a biblioteca [Baileys](https://github.com/WhiskeySockets/Baileys). Embora originalmente focada no WhatsApp, a Evolution API tornou-se uma plataforma abrangente que suporta vários serviços de mensagens e integrações. Continuamos a reconhecer o CodeChat por estabelecer as bases.
+## Destaques desta reconstrução
 
-Hoje, a API Evolution não se limita ao WhatsApp. Ela se integra a várias plataformas, como Typebot, Chatwoot, Dify e OpenAI, oferecendo uma ampla gama de funcionalidades além das mensagens. A Evolution API suporta tanto a API do WhatsApp baseada em Baileys quanto a API oficial do WhatsApp Business, com suporte futuro para Instagram e Messenger.
+- **Base oficial Home Assistant Community Apps (`s6-overlay` + `bashio`)**: supervisão real de processos, reinício automático se qualquer serviço travar e encerramento limpo no sinal do Supervisor (nada de script manual com armadilhas `trap`/`wait -n`).
+- **Três processos bem separados sob supervisão do `s6`**: PostgreSQL 17, Redis 8 e Node.js, além de `oneshots` ordenados para init, criação do banco e migrations Prisma.
+- **Versão 2.4.0 sem exigência de licença**: o Dockerfile pega o commit exato da tag `2.4.0` oficial e aplica um patch que remove o middleware de gate e o cliente de licenciamento (`LICENSE_REQUIRED`). A API serve as rotas imediatamente e `/license/status` informa `{ "status": "active" }`.
+- **Zero configuração de URLs cruzadas de banco**: no modo embutido, a URI do PostgreSQL é montada automaticamente com URL-encoding seguro da senha (nunca mais "mudei a senha e quebrou o banco").
+- **Backups consistentes (`backup: cold`)**: o Supervisor para o add-on antes de coletar os arquivos de `/data`, garantindo que o diretório do PostgreSQL não seja copiado com WAL aberto.
+- **Segurança nos logs e na UI**: senha do banco e `api_key` usam tipo `password` no `config.yaml` (ocultados no painel e no Supervisor) e nenhuma variável é despejada no log. PostgreSQL e Redis só escutam em `127.0.0.1` (não expõem portas no host).
+- **Custom do WhatsApp corrigida**: integração `whatsapp` com `config_flow` funcional (pela interface do HA, sem precisar editar `configuration.yaml`), cliente `aiohttp` assíncrono e instalação opcional automática em `/homeassistant/custom_components/whatsapp`.
+- **Compatibilidade estrutural para quem vinha da versão 2.3.8-1** (REVEJA O AVISO ACIMA ANTES): mesmo `slug` (`evolutionapi`), mesmo diretório salvo do Postgres (`/data/postgresql`, PostgreSQL 17) e banco `evolution`/`schema=public`. Variáveis antigas em MAIÚSCULAS são lidas como fallback.
 
----
-
-## Este addon está sendo útil?
-[![Suporte](https://img.shields.io/badge/Donation-Nubank-blue)](https://nubank.com.br/cobrar/nv10d/6813fc28-be53-463c-bc19-b7b565a009e4)  
-
-Considere fazer uma doação para apoiar o desenvolvimento e manter este projeto ativo! 🙏  
-Qualquer valor é bem-vindo e ajuda muito ❤️  
-
----
+Veja o guia completo em [DOCS.md](./DOCS.md).

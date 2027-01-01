@@ -1,0 +1,24 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Conectar ao Evolution API",
+        "description": "Informe o endereço acessível a partir do Home Assistant Core e a chave `apikey` configurada no add-on. No HAOS, para acessar do Core, use o IP interno do contêiner do add-on (exibido no log do add-on) ou endereço no formato http://IP:49152.",
+        "data": {
+          "host": "Endereço da Evolution API",
+          "api_key": "Chave API (apikey)",
+          "clientId": "Nome da instância (clientId)"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Não foi possível conectar à Evolution API. Verifique o endereço e se o add-on está rodando.",
+      "invalid_auth": "Chave API (`api_key`) inválida ou sem permissão.",
+      "server_error": "O servidor Evolution API retornou erro interno.",
+      "invalid_response": "Resposta inesperada do servidor Evolution API. Verifique a URL usada."
+    },
+    "abort": {
+      "already_configured": "Este endereço de Evolution API já está configurado."
+    }
+  }
+}

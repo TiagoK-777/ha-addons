@@ -36,6 +36,8 @@ Ou clique direto no botão azul acima para adicionar automaticamente.
 
 ---
 
+> ⚠️ **Atenção (Evolution API 2.4.0-1):** a nova versão reconstruída do add-on Evolution API está marcada como **experimental**. **Não atualize em produção.** Se decidir testar por conta própria, faça um **backup completo do Home Assistant (incluindo os dados do add-on e a config do HA)** e salve uma cópia fora da máquina antes.
+
 ## Arquitetura típica de uso
 
 ```

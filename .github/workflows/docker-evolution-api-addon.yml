@@ -1,13 +1,19 @@
 name: Build & Publish Evolution API Docker Image
+
 on:
   push:
     branches:
       - main
     paths:
-      - 'evolution-api-addon/Dockerfile'
-      - 'evolution-api-addon/run.sh'
-      - 'evolution-api-addon/config.yaml'
+      - 'evolution-api-addon/**'
+      - '.github/workflows/docker-evolution-api-addon.yml'
+      - '.github/workflows/docker-evolution-api-addon.yml'
   workflow_dispatch:
+    inputs:
+      platform:
+        description: 'Plataformas (ex: linux/amd64)'
+        required: false
+        default: 'linux/amd64'
 
 permissions:
   contents: read
@@ -19,46 +25,45 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
-        
+        uses: actions/checkout@v4
+
       - name: Extract version from config.yaml
         id: extract_version
         run: |
-          if [ ! -f "evolution-api-addon/config.yaml" ]; then
-            echo "Error: config.yaml not found"
-            exit 1
-          fi
-          VERSION=$(grep 'version:' evolution-api-addon/config.yaml | cut -d'"' -f2)
-          echo "version_from_config=$VERSION" >> $GITHUB_OUTPUT
-          
+          python3 - <<'PY'
+          import os, yaml
+          cfg = yaml.safe_load(open('evolution-api-addon/config.yaml'))
+          assert 'image' in cfg, 'config.yaml must define image'
+          ver = str(cfg['version'])
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
+              f.write(f"version={ver}\n")
+          PY
+
+      - name: Validate config.yaml and S6 scripts
+        run: |
+          python3 -m py_compile evolution-api-addon/custom_component/*.py
+          for f in $(find evolution-api-addon/rootfs -type f \( -name '*.sh' -o -name run \)); do bash -n "$f"; done
+
       - name: Docker login
-        uses: docker/login-action@v4
+        uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-          
+
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
-        
-      - name: Docker Metadata
-        id: meta
-        uses: docker/metadata-action@v6
-        with:
-          images: |
-            ghcr.io/${{ github.repository_owner }}/evolution-api-addon
-          tags: |
-            type=raw, value=${{ steps.extract_version.outputs.version_from_config }}
-            type=raw, value=latest
-            type=sha, format=short
-            
+        uses: docker/setup-buildx-action@v3
+
       - name: Build & Push
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@v6
         with:
           context: ./evolution-api-addon
           file: ./evolution-api-addon/Dockerfile
+          platforms: ${{ inputs.platform || 'linux/amd64' }}
           push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/evolution-api-addon:${{ steps.extract_version.outputs.version }}
+            ghcr.io/${{ github.repository_owner }}/evolution-api-addon:latest
+            ghcr.io/${{ github.repository_owner }}/evolution-api-addon:sha-${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max

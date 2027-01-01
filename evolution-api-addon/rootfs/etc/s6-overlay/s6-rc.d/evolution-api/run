@@ -1,0 +1,34 @@
+#!/command/with-contenv bash
+set -euo pipefail
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+source /usr/libexec/evolution-addon/lib.sh
+load_env
+
+# Allow custom_env LOG_LEVEL override only if user explicitly set it; otherwise keep standard
+export LOG_LEVEL="${LOG_LEVEL:-ERROR,WARN,DEBUG,INFO}"
+export NODE_ENV="production"
+
+cd /evolution
+
+# Redis is cache (non-blocking) but give it 15s to accept TCP connections before
+# spawning the app so first-run caches don't miss early writes if configured.
+if [ "${CACHE_REDIS_ENABLED}" = "true" ] && [ "${EMBEDDED_REDIS}" = "true" ]; then
+  for _ in $(seq 1 15); do
+    if redis-cli -p 6379 -h 127.0.0.1 ping >/dev/null 2>&1; then
+      break
+    fi
+    sleep 1
+  done
+fi
+
+echo "======================================================================"
+echo " Evolution API 2.4.0 iniciando (sem verificação de licença)..."
+echo " SERVER_URL              = ${SERVER_URL}"
+echo " SERVER_PORT             = ${SERVER_PORT}"
+echo " DATABASE_PROVIDER       = ${DATABASE_PROVIDER}"
+echo " PostgreSQL embutido     = ${EMBEDDED_DATABASE}"
+echo " Redis embutido          = ${EMBEDDED_REDIS}"
+echo " Manager (pelo navegador): http://<IP_DO_HOME_ASSISTANT>:49152/manager/"
+echo "======================================================================"
+
+exec node --network-family-autoselection-attempt-timeout=1000 dist/main.js

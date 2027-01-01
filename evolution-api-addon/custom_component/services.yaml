@@ -1,119 +1,119 @@
 send_message:
-  name: Enviar mensagem
-  description: Envia uma mensagem pelo Whatsapp via Evolution API.
+  name: Enviar mensagem de texto
+  description: Envia uma mensagem de texto pelo WhatsApp através do Evolution API.
   fields:
-    clientId:
-      name: Nome da instância
-      description: Qual instância da Evolution API deve ser usada (pode ser configurada globalmente)
-      required: false
-      example: default (ou configure globalmente no configuration.yaml)
-    apikey:
-      name: Chave API
-      description: Chave de autenticação da Evolution API (pode ser configurada globalmente)
-      required: false
-      example: your-api-key-here (ou configure globalmente no configuration.yaml)
     to:
       name: Número de telefone
-      description: Número do destinatário com código do país
+      description: Número do destinatário com código do país (com ou sem @s.whatsapp.net).
       required: true
-      example: 391234567890@s.whatsapp.net
+      example: "5511999998888@s.whatsapp.net"
     message:
       name: Texto da mensagem
-      description: Conteúdo de texto da mensagem
+      description: Conteúdo de texto a enviar.
       required: true
-      example: Olá Mundo!
+      example: Olá do Home Assistant!
+    clientId:
+      name: Instância
+      description: Nome da instância da Evolution (ignora a instância padrão configurada).
+      required: false
+      example: minha-instancia
+    apikey:
+      name: Chave API (opcional)
+      description: Substitui a chave API configurada globalmente, se necessário.
+      required: false
+    delay:
+      name: Atraso (ms)
+      description: Tempo de espera antes do envio, em milissegundos.
+      required: false
+      default: 1200
+      selector:
+        number:
+          min: 0
+          max: 60000
+          unit_of_measurement: ms
     linkPreview:
       name: Pré-visualização de link
-      description: Ativar pré-visualização de link
+      description: Exibir pré-visualização de links enviados.
       required: false
-      example: "false"
+      default: false
+      selector:
+        boolean:
 
 send_media:
   name: Enviar mídia
-  description: Envia uma mídia pelo Whatsapp via Evolution API.
+  description: Envia imagem, vídeo, áudio ou documento pelo WhatsApp.
   fields:
-    clientId:
-      name: Nome da instância
-      description: Qual instância da Evolution API deve ser usada (pode ser configurada globalmente)
-      required: false
-      example: default (ou configure globalmente no configuration.yaml)
-    apikey:
-      name: Chave API
-      description: Chave de autenticação da Evolution API (pode ser configurada globalmente)
-      required: false
-      example: your-api-key-here (ou configure globalmente no configuration.yaml)
     to:
       name: Número de telefone
-      description: Número do destinatário com código do país
+      description: Número do destinatário com código do país.
       required: true
-      example: 391234567890@s.whatsapp.net
+      example: "5511999998888@s.whatsapp.net"
+    media:
+      name: URL ou Base64 da mídia
+      description: URL HTTP acessível, link público, ou string Base64 do arquivo. Caminho local /config/... não funciona dentro do contêiner da API.
+      required: true
+      example: https://demo.home-assistant.io/stub_config/kitchen.png
     mediatype:
       name: Tipo de mídia
-      description: Tipo da mídia a ser enviada (image, video, audio, document)
+      description: image, video, audio ou document.
       required: true
-      example: image
+      default: image
+      selector:
+        select:
+          options:
+            - image
+            - video
+            - audio
+            - document
     mimetype:
       name: Tipo MIME
-      description: Tipo MIME do arquivo (image/jpeg, image/png, video/mp4, audio/mpeg, audio/ogg, application/pdf)
-      required: true
+      description: Ex. image/png, image/jpeg, video/mp4. Para base64 sem mimetype pode ficar vazio.
+      required: false
       example: image/png
     caption:
       name: Legenda
-      description: Legenda opcional para a mídia
+      description: Texto que acompanha a mídia.
       required: false
-      example: Veja esta imagem
-    media:
-      name: Mídia
-      description: URL ou base64 da mídia a ser enviada
-      required: true
-      example: https://demo.home-assistant.io/stub_config/kitchen.png
     fileName:
       name: Nome do arquivo
-      description: Nome do arquivo para documentos
+      description: Nome de apresentação (recomendado para document/pdf).
       required: false
-      example: imagem.png
+      example: relatorio.pdf
+    clientId:
+      name: Instância
+      required: false
+      example: minha-instancia
     delay:
-      name: Atraso
-      description: Atraso em milissegundos antes do envio
+      name: Atraso (ms)
       required: false
-      example: 1000
-    linkPreview:
-      name: Pré-visualização de link
-      description: Ativar pré-visualização de link
-      required: false
-      example: "false"
+      default: 1200
+      selector:
+        number:
+          min: 0
+          max: 60000
+          unit_of_measurement: ms
 
 send_audio:
-  name: Enviar áudio
-  description: Envia um áudio pelo Whatsapp via Evolution API.
+  name: Enviar mensagem de voz / áudio
+  description: Envia áudio de voz (PTT) pelo WhatsApp. Recomenda-se .ogg/.opus ou conversão com ffmpeg.
   fields:
-    clientId:
-      name: Nome da instância
-      description: Qual instância da Evolution API deve ser usada (pode ser configurada globalmente)
-      required: false
-      example: default (ou configure globalmente no configuration.yaml)
-    apikey:
-      name: Chave API
-      description: Chave de autenticação da Evolution API (pode ser configurada globalmente)
-      required: false
-      example: your-api-key-here (ou configure globalmente no configuration.yaml)
     to:
       name: Número de telefone
-      description: Número do destinatário com código do país
       required: true
-      example: 391234567890@s.whatsapp.net
+      example: "5511999998888@s.whatsapp.net"
     audio:
-      name: Áudio
-      description: URL ou base64 do áudio a ser enviado
+      name: URL ou Base64 do áudio
       required: true
-      example: https://github.com/rafaelreis-hotmart/Audio-Sample-files/raw/refs/heads/master/sample.mp3
+    clientId:
+      name: Instância
+      required: false
+      example: minha-instancia
     delay:
-      name: Atraso
-      description: Atraso em milissegundos antes do envio
+      name: Atraso (ms)
       required: false
-      example: 1000
-    linkPreview:
-      name: Pré-visualização de link
-      description: Ativar pré-visualização de link
-      required: false
-      example: "false"
+      default: 1000
+      selector:
+        number:
+          min: 0
+          max: 60000
+          unit_of_measurement: ms

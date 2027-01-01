@@ -1,0 +1,18 @@
+#!/command/with-contenv bash
+set -euo pipefail
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+source /usr/libexec/evolution-addon/lib.sh
+load_env
+
+if [ "${EMBEDDED_DATABASE}" != "true" ]; then
+  # Placeholder sleeping process so s6 keeps the longrun "up" while not running PG.
+  exec /command/s6-sleep infinity
+fi
+
+exec su-exec postgres postgres \
+  -D /data/postgresql \
+  -k /run/postgresql \
+  -c listen_addresses=127.0.0.1 \
+  -c port=5432 \
+  -c log_timezone=UTC \
+  -c log_statement=none

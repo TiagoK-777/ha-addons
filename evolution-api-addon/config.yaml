@@ -1,47 +1,58 @@
 name: Evolution API
-version: "v2.3.8-1"
+version: "2.4.0-1"
 slug: evolutionapi
-description: "API para controle do WhatsApp via HTTP"
-url: "https://github.com/EvolutionAPI/evolution-api"
+description: "WhatsApp 2.4.0 + Manager. ATENÇÃO: NÃO ATUALIZE EM PRODUÇÃO! Experimental. Faça backup completo antes."
+stage: experimental
+breaking_versions:
+  - "2.4.0-1"
+url: "https://github.com/TiagoK-777/ha-addons/tree/main/evolution-api-addon"
+image: "ghcr.io/tiagok-777/evolution-api-addon"
 webui: "http://[HOST]:[PORT:49152]/manager/"
 watchdog: "http://[HOST]:[PORT:49152]/"
 init: false
 startup: application
-restart: "on-failure"
-map:
-  - data:rw
-  - config:rw
+boot: auto
+timeout: 90
+backup: cold
+auth_api: false
 arch:
   - amd64
-options:
-  SERVER_TYPE: http
-  SERVER_HOST: "homeassistant"
-  SERVER_PORT: 49152
-  TZ: "America/Sao_Paulo"
-  DATABASE_PROVIDER: postgresql
-  DATABASE_USER: "user"
-  DATABASE_PASSWORD: "pass"
-  DATABASE_CONNECTION_URI: 'postgresql://user:pass@localhost:5432/evolution?schema=public'
-  AUTHENTICATION_API_KEY: minha-senha-secreta
-  PERSISTENCE_DIR: "/data"
-  CUSTOM_ENV: >-
-    DATABASE_SAVE_IS_ON_WHATSAPP_DAYS=1 DATABASE_SAVE_DATA_HISTORIC=false DATABASE_SAVE_DATA_NEW_MESSAGE=false
-  HA_INTEGRATION: false
-schema:
-  SERVER_TYPE: "str?"
-  SERVER_HOST: "str?"
-  SERVER_PORT: "int?"
-  TZ: "str?"
-  DATABASE_PROVIDER: "str?"
-  DATABASE_USER: "str?"
-  DATABASE_PASSWORD: "str?"
-  DATABASE_CONNECTION_URI: "str?"
-  AUTHENTICATION_API_KEY: "str?"
-  PERSISTENCE_DIR: >-
-    match(^(/(data|config/addons_config/evolution-api))$)
-  CUSTOM_ENV: >-
-    match(^(([A-Z0-9_]+=(\"[^\"]*\"|'[^']*'|[^ ]+))( +[A-Z0-9_]+=(\"[^\"]*\"|'[^']*'|[^ ]+))*)?$)
-  HA_INTEGRATION: "bool?"
+map:
+  - type: homeassistant_config
+    path: /homeassistant
+    read_only: false
 ports:
   49152/tcp: 49152
-image: "ghcr.io/tiagok-777/evolution-api-addon"
+ports_description:
+  49152/tcp: "API REST e Evolution Manager"
+options:
+  timezone: "America/Sao_Paulo"
+  api_key: "EvoKey-3f9a8c2e7d1b4f609a5c83d7"
+  embedded_database: true
+  database_user: "evolution"
+  database_password: "DbPass-8734ac91f2e6458bd09c"
+  database_provider: "postgresql"
+  database_connection_uri: ""
+  # External embedded data is stored automatically in /data (included in cold HA backups)
+  embedded_redis: true
+  redis_uri: ""
+  server_url: ""
+  ha_integration: false
+  custom_env: ""
+schema:
+  timezone: "str?"
+  api_key: "password(8,)"
+  embedded_database: "bool?"
+  database_user: "str(1,50)?"
+  database_password: "password(8,)"
+  # Required ONLY when embedded_database is false (postgresql:// or mysql://)
+  database_provider: "list(postgresql|mysql)?"
+  database_connection_uri: "str?"
+  embedded_redis: "bool?"
+  # Optional external Redis URI (used only when embedded_redis is false)
+  redis_uri: "str?"
+  # Optional explicit public/internal base URL (e.g. http://192.168.1.10:49152)
+  server_url: "str?"
+  ha_integration: "bool?"
+  # Extra Evolution env vars in KEY=VALUE pairs separated by spaces (no shell operators)
+  custom_env: "str?"

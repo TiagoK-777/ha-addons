@@ -1,0 +1,23 @@
+#!/command/with-contenv bash
+set -euo pipefail
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+source /usr/libexec/evolution-addon/lib.sh
+load_env
+
+if [ "${EMBEDDED_REDIS}" != "true" ]; then
+  exec /command/s6-sleep infinity
+fi
+
+mkdir -p /data/redis
+chown -R redis:redis /data/redis
+
+# Cache only (no AOF heavy I/O on SD cards; RDB snapshots enough for cache).
+exec su-exec redis redis-server \
+  --bind 127.0.0.1 \
+  --port 6379 \
+  --protected-mode yes \
+  --daemonize no \
+  --dir /data/redis \
+  --appendonly no \
+  --save 300 10 \
+  --save 900 1
