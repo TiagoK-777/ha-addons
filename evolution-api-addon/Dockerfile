@@ -3,7 +3,7 @@
 # Evolution API v2.4.0 built from upstream source (pinned by commit) with the
 # license-verification patch applied, running under HA's S6-Overlay + Bashio base.
 ARG NODE_IMAGE="node:24.24.0-alpine3.25"
-ARG BASE_IMAGE="ghcr.io/hassio-addons/base:22.0.1"
+ARG BASE_IMAGE="ghcr.io/hassio-addons/base:22.1.1"
 
 ###############################################################################
 # 1. Builder: clone pinned upstream commit, patch out licensing, compile dist
